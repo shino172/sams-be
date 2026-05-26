@@ -1,0 +1,176 @@
+datasource db {
+  provider  = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  cooperative_admin
+  farmer
+  staff
+}
+
+enum SeasonStatus {
+  preparing
+  growing
+  harvesting
+  completed
+  failed
+}
+
+enum ActivityType {
+  watering
+  fertilizing
+  spraying
+  observation
+  harvesting
+}
+
+enum LogStatus {
+  draft
+  submitted
+  verified
+}
+
+enum ScheduleStatus {
+  pending
+  done
+  skipped
+}
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  role         UserRole
+  fullName     String    @map("full_name")
+  phone        String?
+  isActive     Boolean   @default(true) @map("is_active")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  // Relationships
+  farmer             Farmer?
+  managedCooperative Cooperative? @relation("CoopManager")
+  reportedLogs       FarmingLog[] @relation("ReportedBy")
+
+  @@map("users")
+}
+
+model Cooperative {
+  id        String   @id @default(uuid())
+  name      String
+  address   String
+  province  String
+  taxCode   String   @unique @map("tax_code")
+  managerId String   @unique @map("manager_id") // 1-1 quan hệ Manager
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relationships
+  manager User     @relation("CoopManager", fields: [managerId], references: [id])
+  farmers Farmer[]
+
+  @@map("cooperatives")
+}
+
+model Farmer {
+  id            String   @id @default(uuid())
+  userId        String   @unique @map("user_id")
+  cooperativeId String   @map("cooperative_id")
+  farmerCode    String   @unique @map("farmer_code")
+  address       String
+  totalAreaHa   Float    @map("total_area_ha")
+  joinedAt      DateTime @map("joined_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  // Relationships
+  user        User         @relation(fields: [userId], references: [id])
+  cooperative Cooperative  @relation(fields: [cooperativeId], references: [id])
+  fields      Field[]
+  seasons     CropSeason[]
+  farmingLogs FarmingLog[]
+
+  @@map("farmers")
+}
+
+model Field {
+  id           String   @id @default(uuid())
+  farmerId     String   @map("farmer_id")
+  name         String
+  areaHa       Float    @map("area_ha")
+  soilType     String   @map("soil_type")
+  locationNote String?  @map("location_note")
+  lat          Float
+  lng          Float
+  status       String   @default("active") // active | fallow | renting
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  // Relationships
+  farmer  Farmer       @relation(fields: [farmerId], references: [id])
+  seasons CropSeason[]
+
+  @@map("fields")
+}
+
+model CropSeason {
+  id              String       @id @default(uuid())
+  fieldId         String       @map("field_id")
+  farmerId        String       @map("farmer_id")
+  cropName        String       @map("crop_name")
+  cropVariety     String?      @map("crop_variety")
+  startDate       DateTime     @map("start_date")
+  expectedHarvest DateTime     @map("expected_harvest")
+  actualHarvest   DateTime?    @map("actual_harvest")
+  expectedYieldKg Float?       @map("expected_yield_kg")
+  actualYieldKg   Float?       @map("actual_yield_kg")
+  status          SeasonStatus @default(preparing)
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  // Relationships
+  field     Field        @relation(fields: [fieldId], references: [id])
+  farmer    Farmer       @relation(fields: [farmerId], references: [id])
+  logs      FarmingLog[]
+  schedules Schedule[]
+
+  @@map("crop_seasons")
+}
+
+model FarmingLog {
+  id           String       @id @default(uuid())
+  cropSeasonId String       @map("crop_season_id")
+  farmerId     String       @map("farmer_id")
+  reportedById String       @map("reported_by_id")
+  activityType ActivityType @map("activity_type")
+  activityDate DateTime     @map("activity_date")
+  description  String
+  inputsUsed   Json         @map("inputs_used") // PostgreSQL JSONB map tự động thành Json của Prisma
+  imageUrl     String?      @map("image_url")
+  status       LogStatus    @default(draft)
+  createdAt    DateTime     @default(now()) @map("created_at")
+
+  // Relationships
+  season     CropSeason @relation(fields: [cropSeasonId], references: [id])
+  farmer     Farmer     @relation(fields: [farmerId], references: [id])
+  reportedBy User       @relation("ReportedBy", fields: [reportedById], references: [id])
+
+  @@map("farming_logs")
+}
+
+model Schedule {
+  id           String         @id @default(uuid())
+  cropSeasonId String         @map("crop_season_id")
+  title        String
+  taskType     ActivityType   @map("task_type")
+  plannedDate  DateTime       @map("planned_date")
+  completedDate DateTime?     @map("completed_date")
+  note         String?
+  status       ScheduleStatus @default(pending)
+  createdAt    DateTime       @default(now()) @map("created_at")
+
+  // Relationships
+  season CropSeason @relation(fields: [cropSeasonId], references: [id])
+
+  @@map("schedules")
+}
