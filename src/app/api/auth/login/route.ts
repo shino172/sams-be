@@ -1,16 +1,13 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 import { db } from "@/lib/db";
-
-const JWT_SECRET = process.env.JWT_SECRET || "sams-super-secret-key-change-this-in-production";
+import { authCookieOptions, signToken } from "@/lib/auth";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const { email, password } = body;
 
-    // Validate inputs
     if (!email || !password) {
       return NextResponse.json(
         { error: "Vui lòng cung cấp đầy đủ email và mật khẩu" },
@@ -18,10 +15,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // Find user
-    const user = await db.user.findUnique({
-      where: { email },
-    });
+    const user = await db.user.findUnique({ where: { email } });
 
     if (!user) {
       return NextResponse.json(
@@ -37,9 +31,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // Compare password
     const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
-
     if (!isPasswordValid) {
       return NextResponse.json(
         { error: "Tài khoản hoặc mật khẩu không chính xác" },
@@ -47,20 +39,14 @@ export async function POST(request: Request) {
       );
     }
 
-    // Generate JWT token
-    const token = jwt.sign(
-      {
-        userId: user.id,
-        role: user.role,
-        email: user.email,
-        fullName: user.fullName,
-      },
-      JWT_SECRET,
-      { expiresIn: "7d" }
-    );
+    const token = signToken({
+      userId: user.id,
+      role: user.role,
+      email: user.email,
+      fullName: user.fullName,
+    });
 
-    // Return response with token and user details (excluding password hash)
-    return NextResponse.json({
+    const response = NextResponse.json({
       message: "Đăng nhập thành công",
       token,
       user: {
@@ -72,10 +58,14 @@ export async function POST(request: Request) {
         isActive: user.isActive,
       },
     });
-  } catch (error: any) {
+
+    response.cookies.set(authCookieOptions(token));
+    return response;
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Unknown error";
     console.error("Lỗi đăng nhập:", error);
     return NextResponse.json(
-      { error: "Lỗi hệ thống khi xử lý đăng nhập", details: error.message },
+      { error: "Lỗi hệ thống khi xử lý đăng nhập", details: message },
       { status: 500 }
     );
   }
